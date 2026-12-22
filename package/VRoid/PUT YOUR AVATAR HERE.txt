@@ -1,0 +1,15 @@
+VROID AVATAR FOR NIER:AUTOMATA (Steam)
+
+1. Put your avatar's .vrm file in this folder.
+   (VRoid Studio: Export > Export as VRM)
+2. Start the game from Steam.
+
+The first start with a new avatar shows a short "Preparing" window.
+
+SWITCH AVATAR   Replace the .vrm. With several .vrm files here, you choose
+                one each time the game starts.
+BACK TO 2B      Take every .vrm out of this folder and start the game once.
+UNINSTALL       Do "BACK TO 2B" first, then delete dinput8.dll and this folder.
+
+If something goes wrong the game starts with the normal 2B, and log.txt
+in this folder says why.

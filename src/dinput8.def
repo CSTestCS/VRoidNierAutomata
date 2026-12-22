@@ -1,0 +1,8 @@
+LIBRARY dinput8
+EXPORTS
+  DirectInput8Create=P_DirectInput8Create @1
+  DllCanUnloadNow=P_DllCanUnloadNow @2
+  DllGetClassObject=P_DllGetClassObject @3
+  DllRegisterServer=P_DllRegisterServer @4
+  DllUnregisterServer=P_DllUnregisterServer @5
+  GetdfDIJoystick=P_GetdfDIJoystick @6
