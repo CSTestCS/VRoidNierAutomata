@@ -41,7 +41,9 @@ for s,S in ((1,'L'),(-1,'R')):
         step=(l*.7*s,-.003,l*.6) if f==0 else (l*s,0,0); par='ha'+S
         for k in range(3): p=np.array([x0*s,y0,z0-.01])+np.array(step)*k; add(f'f{f}{k}{S}',par,p,(0,0,-.12*s) if f else (0,0,0)); par=f'f{f}{k}{S}'
     add('th'+S,'pelvisB',(.085*s,.93,0),(.02,0,.03*s)); add('kn'+S,'th'+S,(.085*s,.52,.01),(.05,0,0)); add('ft'+S,'kn'+S,(.085*s,.125,-.02),(-.07,0,-.03*s)); add('to'+S,'ft'+S,(.085*s,.03,.09))
-    for k,z in enumerate((.08,-.08)): add(f'sk{k}{S}','hip',(.1*s,.95,z)); add(f'sk{k}b{S}',f'sk{k}{S}',(.16*s,.65,z*1.6))
+for k in range(8):
+    q=math.pi*(k+.5)/4
+    for j,(r,y) in enumerate(((.12,.95),(.15,.82),(.18,.68))): add(f'sk{k}{"abc"[j]}','hip' if j==0 else f'sk{k}{"abc"[j-1]}',(r*math.sin(q),y,r*math.cos(q)),(.1,.2,0) if j==0 else (0,0,0))
 names=[b[0] for b in B]; idx={n:i for i,n in enumerate(names)}; ids=[(i*7+3)%211 for i in range(len(B))]
 W=[];R=[];TP=[]
 for n,p,l,e in B:
@@ -61,8 +63,7 @@ def body2b():
             for f in range(5):
                 for k in range(3): seg(m,f'f{f}{k}{S}', f'f{f}{k+1}{S}' if k<2 else W[idx[f'f{f}2{S}']]+(W[idx[f'f{f}2{S}']]-W[idx[f'f{f}1{S}']])*.8,.009,.008)
             seg(m,'th'+S,'kn'+S,.075,.05);seg(m,'kn'+S,'ft'+S,.05,.03);seg(m,'ft'+S,'to'+S,.03,.03);a=W[idx['to'+S]];seg(m,'to'+S,a+[0,-.005,.06],.025,.02);seg(m,'ft'+S,[W[idx['ft'+S]][0],0,W[idx['ft'+S]][2]-.03],.015,.01)
-    for S in 'LR':
-        for k in range(2): seg('Skirt',f'sk{k}{S}',f'sk{k}b{S}',.06,.08); seg('Skirt',f'sk{k}b{S}',W[idx[f'sk{k}b{S}']]+[0,-.1,0],.08,.09)
+    for k in range(8): seg('Skirt',f'sk{k}a',f'sk{k}b',.04,.045); seg('Skirt',f'sk{k}b',f'sk{k}c',.045,.05); seg('Skirt',f'sk{k}c',W[idx[f'sk{k}c']]+[0,-.05,0],.05,.05)
     for h in range(5): seg('Hair',f'hair{h}',f'hair{h}b',.02,.015); seg('Hair',f'hair{h}b',W[idx[f'hair{h}b']]+[0,-.05,0],.015,.005)
     return parts
 def dds(w,h,four): 
@@ -111,6 +112,21 @@ def mot():
         if t==0: b+=struct.pack('<hBbhhf',i,ax,0,0,0,v)
         else: b+=struct.pack('<hBbhhI',i,ax,t,n,0,p+len(data)); data+=v+bytes(-len(v)%4)
     return bytes(b+data)
+def bxm(tree):
+    """tree = (name, value or None, [children]); breadth-first so siblings are contiguous, big endian"""
+    q=[tree];first=[];i=0
+    while i<len(q): first.append(len(q)); q+=q[i][2]; i+=1
+    st=bytearray();sm={}
+    def S(t):
+        if t is None: return 0xffff
+        if t not in sm: sm[t]=len(st); st.extend(t.encode()+b'\0')
+        return sm[t]
+    nd=b''.join(struct.pack('>4H',len(x[2]),first[k] if x[2] else 0,0,k) for k,x in enumerate(q)); pr=b''.join(struct.pack('>2H',S(x[0]),S(x[1])) for x in q); return b'XML\0'+struct.pack('>IHHI',0,len(q),len(q),len(st))+nd+pr+bytes(st)
+def clp(chains):
+    wk=[]; I=lambda n:str(ids[idx[n]]) if n else '4095'
+    for c,ch in enumerate(chains):
+        for k,n in enumerate(ch): side=chains[(c+1)%len(chains)]; wk.append(('CLOTH_WK',None,[('no',I(n),[]),('noUp',I(ch[k-1] if k else None),[]),('noDown',I(ch[k+1] if k+1<len(ch) else None),[]),('noSide',I(side[k]),[]),('noPoly','4095',[]),('noFix','4095',[]),('rotLimit','0.5',[]),('offset','0 0 0',[])]))
+    return bxm(('CLOTH',None,[('CLOTH_HEADER',None,[('m_Num',str(len(wk)),[]),('m_GravityVec','0 -0.02 0',[])]),('CLOTH_WK_LIST',None,wk)]))
 def wta():
     f=[dds(64,64,b'DXT1'),dds(64,64,b'DXT5'),dds(64,64,b'DXT1')]; wtp=b'';o=[]
     for x in f: o.append(len(wtp)); wtp=pad(wtp+x,4096)
@@ -178,6 +194,9 @@ def vrm(path,v1=False,color=(230,120,150)):
         if h: H[h]=J[name]
     n('Root',None,(0,0,0)); n('Hips','Root',(0,.80,0),'hips'); n('Spine','Hips',(0,.86,0),'spine'); n('Chest','Spine',(0,.96,.01),'chest'); n('UChest','Chest',(0,1.06,0),'upperChest'); n('Neck','UChest',(0,1.19,-.01),'neck'); n('Head','Neck',(0,1.27,0),'head')
     n('HairF','Head',(0,1.45,.09)); n('HairB1','Head',(0,1.4,-.11)); n('HairB2','HairB1',(0,1.1,-.13)); n('HairB3','HairB2',(0,.85,-.14))
+    EX=[]
+    if '--hairy' in sys.argv:
+        for k in range(24): q=math.pi*(.25+1.5*k/23)+0; EX.append((f'X{k}a',f'X{k}b',f'X{k}c')); [n(EX[-1][j],EX[-1][j-1] if j else 'Head',(r*math.sin(q),y-.01*(k%5)*j,r*math.cos(q))) for j,(r,y) in enumerate(((.09,1.46),(.13,1.33),(.14,1.2)))]
     for s,S,L in ((1,'L','left'),(-1,'R','right')):
         n('Sh'+S,'UChest',(.02*s,1.16,0),L+'Shoulder'); n('UA'+S,'Sh'+S,(.10*s,1.155,0),L+'UpperArm'); n('LA'+S,'UA'+S,(.31*s,1.155,0),L+'LowerArm'); n('HA'+S,'LA'+S,(.51*s,1.155,0),L+'Hand')
         for f,nm in enumerate(('Thumb','Index','Middle','Ring','Little')):
@@ -196,6 +215,7 @@ def vrm(path,v1=False,color=(230,120,150)):
             for k in range(3): seg(0,f'F{f}{k}{S}',f'F{f}{k+1}{S}' if k<2 else P0(f'F{f}2{S}')*2-P0(f'F{f}1{S}'),.008,.007)
         seg(0,'UL'+S,'LL'+S,.065,.045);seg(0,'LL'+S,'FT'+S,.043,.028);x=P0('FT'+S);seg(2,x+[0,-.035,-.03],P0('TO'+S)+[0,.015,0],.035,.035,'FT'+S);seg(2,'TO'+S,P0('TO'+S)+[0,.01,.07],.03,.025)
     seg(3,'HairB1','HairB2',.05,.05);seg(3,'HairB2','HairB3',.05,.04);seg(3,'HairB3',[0,.7,-.14],.04,.01);seg(3,'HairF',[0,1.36,.12],.03,.01)
+    for x in EX: seg(3,x[0],x[1],.02,.02);seg(3,x[1],x[2],.02,.015);seg(3,x[2],P0(x[2])-[0,.08,0],.015,.004)
     P,Nn,UV,T=tube([0,.8,0],[0,.45,0],.12,.24,24,8,False); parts.append((4,P,Nn,UV,T,J['Skirt']))
     for s in (1,-1): c=np.array([.04*s,1.40,.118]); q=np.array([[-.03,-.02,0],[.03,-.02,0],[.03,.02,0],[-.03,.02,0]])+c; parts.append((5,q,np.array([[0,0,1.]]*4),np.array([[0,1],[1,1],[1,0],[0,0.]]),np.array([[0,1,2],[0,2,3]]),J['Head']))
     f=1 if v1 else -1; turn=np.array([f,1,f]); P=np.concatenate([p[1] for p in parts])*turn; Nn=np.concatenate([p[2] for p in parts])*turn; UV=np.concatenate([p[3] for p in parts]); joints=np.concatenate([[p[5]]*len(p[1]) for p in parts]); o=0;tri={}
@@ -216,12 +236,12 @@ def vrm(path,v1=False,color=(230,120,150)):
     for i,x in enumerate(nd):
         if x[1]>=0: nodes[x[1]].setdefault('children',[]).append(i)
     nodes.append(dict(name='Body',mesh=0,skin=0)); mats=[dict(name=nm,pbrMetallicRoughness=dict(baseColorTexture=dict(index=i),baseColorFactor=[1,1,1,1]),alphaMode=am,doubleSided=ds) for i,(nm,am,ds) in enumerate((('Skin','OPAQUE',False),('Face','MASK',False),('Shoes','OPAQUE',False),('Hair','MASK',True),('Cloth','OPAQUE',True),('EyeLash','BLEND',False)))]
-    ex={'VRMC_vrm':dict(specVersion='1.0',meta=dict(name='Tester'),humanoid=dict(humanBones={k:dict(node=v) for k,v in H.items()}))} if v1 else {'VRM':dict(meta=dict(title='テスト'),humanoid=dict(humanBones=[dict(bone=k,node=v) for k,v in H.items()]))}
+    roots=[J['HairF'],J['HairB1'],J['Skirt']]+[J[x[0]] for x in EX]; ex={'VRMC_springBone':dict(springs=[dict(joints=[dict(node=J[x]) for x in c]) for c in (('HairF',),('HairB1','HairB2','HairB3'),('Skirt','Skirt2'),*EX)]),'VRMC_vrm':dict(specVersion='1.0',meta=dict(name='Tester'),humanoid=dict(humanBones={k:dict(node=v) for k,v in H.items()}))} if v1 else {'VRM':dict(meta=dict(title='テスト'),humanoid=dict(humanBones=[dict(bone=k,node=v) for k,v in H.items()]),secondaryAnimation=dict(boneGroups=[dict(bones=roots)]))}
     j=dict(asset=dict(version='2.0'),extensionsUsed=list(ex),extensions=ex,scene=0,scenes=[dict(nodes=[0,len(nodes)-1])],nodes=nodes,meshes=[dict(primitives=prim)],skins=[dict(joints=list(range(len(nd))),inverseBindMatrices=ibm)],materials=mats,textures=[dict(source=i) for i in range(6)],images=[dict(bufferView=view(x),mimeType='image/png') for x in ims],accessors=ac,bufferViews=bv,buffers=[dict(byteLength=len(bn))])
     js=json.dumps(j,ensure_ascii=False).encode(); js+=b' '*(-len(js)%4); bn=pad(bn,4); open(path,'wb').write(b'glTF'+struct.pack('<II',2,28+len(js)+len(bn))+struct.pack('<II',len(js),0x4E4F534A)+js+struct.pack('<II',len(bn),0x4E4942)+bn)
 
 if __name__=='__main__':
-    os.makedirs(OUT+'/data/pl',exist_ok=True); os.makedirs(OUT+'/VRoid',exist_ok=True); w=wmb(); a,p=wta(); D=dat([('pl0000.wta',a),('pl0000_test.mot',mot()),('pl0000.clp',b'cloth'*20)],0); T=dat([('pl0000.wmb',w),('pl0000.wtp',p)],1)
+    os.makedirs(OUT+'/data/pl',exist_ok=True); os.makedirs(OUT+'/VRoid',exist_ok=True); w=wmb(); a,p=wta(); D=dat([('pl0000.wta',a),('pl0000_test.mot',mot()),('pl0000_0.clp',clp([[f'sk{k}a',f'sk{k}b',f'sk{k}c'] for k in range(8)])),('pl0000_1.clp',clp([[f'hair{h}',f'hair{h}b'] for h in range(5)])),('pl0000_2.clp',b'garbage'*20)],0); T=dat([('pl0000.wmb',w),('pl0000.wtp',p)],1)
     os.makedirs(OUT+'/expected',exist_ok=True); open(OUT+'/expected/pl0000.dat','wb').write(D); open(OUT+'/expected/pl0000.dtt','wb').write(T); json.dump(dict(names=names,ids=ids),open(OUT+'/expected/bones.json','w'))
     cpk(OUT+'/data/data006.cpk',[('em','em0000.dat',b'x'*50),('pl','pl0000.dat',D),('pl','pl0000.dtt',T)],True); cpk(OUT+'/data/data100.cpk',[('pl','pl000d.dat',D),('pl','pl000d.dtt',T)],False)
     vrm(OUT+'/VRoid/'+('Avatar.vrm'),'--v1' in sys.argv)

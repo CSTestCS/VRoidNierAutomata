@@ -107,5 +107,6 @@ using Progress = std::function<void(int, const char*)>;
 struct Settings {
     double heightMultiplier = 1.0;
     int maxTexture = 1024;
+    bool physics = true;
     std::map<std::string, int> boneOverride;                    // vrm bone name -> 2B bone index
 };

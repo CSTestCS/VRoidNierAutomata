@@ -3,7 +3,7 @@
 #include "convert.h"
 #include <fstream>
 #include <sstream>
-static const char* VERSION = "1.0.0";
+static const char* VERSION = "1.1.0";
 static const char MARK[17] = "VROID-NIER-MOD-1";                    // trailer identifying files written by this mod
 static const char* MODELS[] = {"pl0000", "pl000d"};                 // 2B, and 2B with the DLC content installed
 static bool hasExt(const fs::path& p, const char* e) { return lower(utf8(p.extension())) == e; }
@@ -16,7 +16,7 @@ static Settings loadSettings(const fs::path& p) {
     Settings s; std::istringstream f(readText(p)); std::string l;
     while (std::getline(f, l)) { l = l.substr(0, l.find_first_of(";#\r")); auto e = l.find('='); if (e == std::string::npos) continue; auto trim = [](std::string x) { size_t a = x.find_first_not_of(" \t"), b = x.find_last_not_of(" \t"); return a == std::string::npos ? "" : x.substr(a, b - a + 1); };
         std::string k = trim(l.substr(0, e)), v = trim(l.substr(e + 1)); char* end; double d = strtod(v.c_str(), &end); if (end == v.c_str() || !std::isfinite(d)) continue;
-        if (lower(k) == "height") s.heightMultiplier = std::clamp(d, .5, 1.5); else if (lower(k) == "texture_size") { s.maxTexture = 256; while (s.maxTexture < 4096 && s.maxTexture < d) s.maxTexture *= 2; } else if (k.rfind("bone.", 0) == 0) s.boneOverride[k.substr(5)] = int(std::clamp(d, -1.0, 9999.0)); }
+        if (lower(k) == "height") s.heightMultiplier = std::clamp(d, .5, 1.5); else if (lower(k) == "texture_size") { s.maxTexture = 256; while (s.maxTexture < 4096 && s.maxTexture < d) s.maxTexture *= 2; } else if (lower(k) == "physics") s.physics = d != 0; else if (k.rfind("bone.", 0) == 0) s.boneOverride[k.substr(5)] = int(std::clamp(d, -1.0, 9999.0)); }
     return s;
 }
 static std::vector<fs::path> archives(const fs::path& game) { std::vector<fs::path> r; for (auto& e : fs::directory_iterator(game / "data")) if (e.is_regular_file() && hasExt(e.path(), ".cpk")) r.push_back(e.path()); std::sort(r.begin(), r.end()); return r; }

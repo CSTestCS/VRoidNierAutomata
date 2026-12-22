@@ -7,6 +7,7 @@ struct AvatarMesh { int material = 0; std::vector<AvatarVertex> v; std::vector<u
 struct Avatar {
     std::string title;
     std::vector<int> parent; std::vector<V3> nodePos; std::vector<std::string> nodeName;
+    std::vector<char> spring;                         // node swings (hair, skirt, ...)
     std::map<std::string, int> human;                 // VRM 1.0 bone name -> node
     std::vector<AvatarMaterial> materials; std::vector<AvatarMesh> meshes; std::vector<Bytes> images;
 };

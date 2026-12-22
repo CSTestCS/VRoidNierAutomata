@@ -19,12 +19,12 @@ The first start with a new avatar shows a short "Preparing" window.
 - **Steam Deck / Linux:** set the launch option `WINEDLLOVERRIDES="dinput8=n,b" %command%`.
 - **Another mod already uses `dinput8.dll`:** rename that one to `dinput8_chain.dll`; both will load.
 
-Height and texture size can be changed in `VRoid/settings.ini`.
+Height, texture size and physics can be changed in `VRoid/settings.ini`.
 
 ## Limits
 
 - The face keeps its neutral expression: VRoid and 2B animate faces in incompatible ways.
-- Hair and skirts follow the body but have no physics.
+- Hair and skirts use 2B's own physics, so they share her number of moving strands and panels and her stiffness. Very long hair or skirts may pass through the body. Other loose parts (ears, sleeves, ribbons on the body) do not swing.
 - Pre-rendered videos still show 2B. 9S and A2 are not changed.
 - Avatars use the game's own lighting, not VRoid's toon shading.
 - Semi-transparent parts become either solid or cut out.
@@ -35,8 +35,10 @@ Height and texture size can be changed in `VRoid/settings.ini`.
 
 2B's bone rotations and hierarchy stay the same and only joint positions move, which is how the avatar keeps its own limb lengths. The bone that carries body height stays where it was, so the feet stay on the ground.
 
+**Physics:** the game already simulates 2B's hair and skirt bones. The mod reads her cloth files (`.clp`) to find those bone chains, lays them along the avatar's hair strands and skirt, and attaches the avatar to them. The cloth files themselves are not changed. If they cannot be understood, hair and skirt follow the body instead.
+
 If the game files do not look as expected, the mod stops, says so, and the normal 2B is used.
 
 ## Testing
 
-`make` (needs `g++` and `g++-mingw-w64-x86-64-posix`), then `tests/run.sh WORKDIR`. The tests generate a stand-in game folder and avatars, parse the converted model with a separate reader, and check height, proportions, poses and that damaged files are refused. `tests/wine_run.sh` runs the real DLL under Wine.
+`make` (needs `g++` and `g++-mingw-w64-x86-64-posix`), then `tests/run.sh WORKDIR`. The tests generate a stand-in game folder and avatars, parse the converted model with a separate reader, and check height, proportions, poses, that hair and skirt hang on simulated bones, and that damaged files are refused. `tests/wine_run.sh` runs the real DLL under Wine.

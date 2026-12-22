@@ -1,5 +1,6 @@
 #include "convert.h"
 #include "archive.h"
+#include "physics.h"
 #include "skeleton.h"
 #include "texture.h"
 #include <set>
@@ -20,7 +21,7 @@ Vtx mix(const Vtx& a, const Vtx& b, double t) {
 // ---- Fitting the avatar onto 2B's skeleton ---------------------------------------------------
 struct Fit { std::vector<V3> newPos; std::vector<char> moved; std::vector<Mesh> meshes; };
 
-Fit fitAvatar(const Wmb& w, const Rig& rig, const Avatar& a, const Settings& st) {
+Fit fitAvatar(const Wmb& w, const Rig& rig, const Avatar& a, const Settings& st, const ClothChains& cloth) {
     auto& B = w.bones; auto& M = rig.bone; auto T = [&](const std::string& n) { auto i = M.find(n); return i == M.end() ? -1 : i->second; };
     int nn = int(a.parent.size()); std::vector<std::string> humanOf(nn), nearest(nn); for (auto& [k, v] : a.human) humanOf[v] = k;
     std::vector<int> order; for (int i = 0; i < nn; i++) { int k = i; while (k >= 0 && humanOf[k].empty()) k = a.parent[k]; nearest[i] = k >= 0 ? humanOf[k] : "hips"; }
@@ -87,6 +88,23 @@ Fit fitAvatar(const Wmb& w, const Rig& rig, const Avatar& a, const Settings& st)
     auto spread = [&](V3 from, const std::vector<int>& chain) { V3 prev = from; for (size_t i = 0; i < chain.size(); i++) { if (want.count(chain[i])) { prev = want[chain[i]]; continue; } size_t j = i; while (j < chain.size() && !want.count(chain[j])) j++; if (j == chain.size()) break; prev = prev + (want[chain[j]] - prev) * (1.0 / double(j - i + 1)); want[chain[i]] = prev; } };
     spread(P["hips"], rig.spine); if (a.human.count("neck")) spread(P["neck"], rig.neckToHead); else spread(P[sp.back()], rig.neckToHead);
     want.erase(M.at("hips")); want.erase(rig.root);                                                       // these carry the animated body height: keep
+
+    // Physics: gather the avatar's swinging parts, then lay 2B's simulated chains along them.
+    double legY = (P["leftUpperLeg"].y + P["rightUpperLeg"].y) / 2; auto nodeAt = [&](int n) { auto& h = nearest[n]; V3 p = a.nodePos[n]; return P[h] + D[h] * (V3{p.x * f, p.y, p.z * f} * scale - A[h]); };
+    std::vector<int> strandOf(nn, -1); std::vector<char> skirtNode(nn, 0); std::vector<Strand> strands; std::vector<std::vector<int>> nk(nn); for (int i = 0; i < nn; i++) if (a.parent[i] >= 0) nk[a.parent[i]].push_back(i);
+    for (int i = 0; i < nn; i++) { if (!a.spring[i] || (a.parent[i] >= 0 && a.spring[a.parent[i]])) continue; auto& h = nearest[i]; bool hair = h == "head", low = h == "hips" || h == "spine" || h == "leftUpperLeg" || h == "rightUpperLeg"; if (!hair && !low) continue;
+        std::vector<int> all{i}; for (size_t k = 0; k < all.size(); k++) for (int c : nk[all[k]]) if (a.spring[c]) all.push_back(c);
+        if (low) { double y = 1e9; for (int k : all) y = std::min(y, nodeAt(k).y); for (int k : all) skirtNode[k] = y < legY + .02; continue; }
+        std::map<int, std::pair<double, int>> reach; for (size_t k = all.size(); k-- > 0;) { auto& r = reach[all[k]]; r = {0, -1}; for (int c : nk[all[k]]) if (a.spring[c]) { double q = reach[c].first + len(nodeAt(c) - nodeAt(all[k])); if (q > r.first) r = {q, c}; } }       // longest branch = centre line
+        Strand s; for (int k = i; k >= 0; k = reach[k].second) s.line.push_back(nodeAt(k)); for (int k : all) strandOf[k] = int(strands.size()); strands.push_back(s); }
+    std::vector<V3> tip(strands.size()); std::vector<double> far(strands.size()); std::vector<V3> skirtVerts;
+    for (auto& s : src) for (auto k : s.keep) { auto& v = s.m->v[k]; V3 p = pose(v); double sk = 0; for (int c = 0; c < 4; c++) if (v.weight[c] > 0) { int j = v.joint[c], q = strandOf[j]; if (skirtNode[j]) sk += v.weight[c]; if (q < 0) continue; strands[q].verts += v.weight[c]; auto& l = strands[q].line; V3 e = p - l.back(); double d = l.size() > 1 ? dot(e, norm(l.back() - l[l.size() - 2])) : len(e); if (v.weight[c] > .3 && d > far[q]) { far[q] = d; tip[q] = l.size() > 1 ? l.back() + norm(l.back() - l[l.size() - 2]) * d : p; } } if (sk > .5) skirtVerts.push_back(p); }
+    for (size_t q = 0; q < strands.size(); q++) if (far[q] > .005) strands[q].line.push_back(tip[q]);           // hair continues past its last joint
+    if (skirtVerts.size() > 6000) { std::vector<V3> t; for (size_t k = 0; k < skirtVerts.size(); k += skirtVerts.size() / 3000) t.push_back(skirtVerts[k]); skirtVerts = t; }
+    HairFit hf = fitHair(w, cloth.hair, strands); SkirtFit sf = fitSkirt(w, cloth.skirt, B[M.at("hips")].pos, P["hips"], skirtVerts); bool skirtSim = !sf.joints.empty(); int nh = 0;
+    for (size_t c = 0; c < cloth.hair.size(); c++) for (size_t k = 0; k < hf.joints[c].size(); k++) want[cloth.hair[c][k]] = hf.joints[c][k];
+    if (skirtSim) for (size_t c = 0; c < cloth.skirt.size(); c++) for (size_t k = 0; k < cloth.skirt[c].size(); k++) want[cloth.skirt[c][k]] = sf.joints[c][k];
+    for (int c : hf.chainOf) nh += c >= 0; logf("  physics: %d of %d hair strands simulated, skirt %s", nh, int(strands.size()), skirtSim ? "simulated" : skirtVerts.empty() ? "not present" : "follows the legs");
     for (size_t i = 0; i < B.size(); i++) { if (want.count(int(i))) { out.newPos[i] = want[int(i)]; out.moved[i] = 1; } else out.newPos[i] = B[i].parent < 0 ? B[i].pos : out.newPos[B[i].parent] + B[B[i].parent].rest * B[i].local; }
     for (auto n : {"UpperArm", "LowerArm", "UpperLeg", "LowerLeg"}) { auto L = std::string("left") + n; auto nx = std::string(n) == "UpperArm" ? "leftLowerArm" : std::string(n) == "LowerArm" ? "leftHand" : std::string(n) == "UpperLeg" ? "leftLowerLeg" : "leftFoot"; logf("  %s length: 2B %.3f, avatar %.3f", n, len(B[T(L)].pos - B[T(nx)].pos), len(P[L] - P[nx])); }
 
@@ -97,8 +115,11 @@ Fit fitAvatar(const Wmb& w, const Rig& rig, const Avatar& a, const Settings& st)
     for (auto& s : src) { Mesh m; m.material = s.m->material; m.i = std::move(s.idx); m.v.reserve(s.keep.size());
         for (auto k : s.keep) { auto& v = s.m->v[k]; Vtx x{}; x.p = pose(v); x.u = v.u; x.v = v.v; std::map<int, double> W;
             for (int c = 0; c < 4; c++) if (v.weight[c] > 0) { int j = v.joint[c]; auto& h = nearest[j]; double q = v.weight[c]; x.n = x.n + D[h] * V3{v.n.x * f, v.n.y, v.n.z * f} * q; bool loose = humanOf[j].empty();
-                if (loose && h == "head" && x.p.y < neckY) { double t = smooth(neckY, neckY - .25, x.p.y); W[chest] += q * t; W[carry[h]] += q * (1 - t); }
-                else if (loose && h == "hips" && x.p.y < hipY) { double t = .8 * smooth(hipY, kneeY, x.p.y), l = smooth(-.08, .08, (x.p.x - hipX) * legSign); W[carry["leftUpperLeg"]] += q * t * l; W[carry["rightUpperLeg"]] += q * t * (1 - l); W[carry[h]] += q * (1 - t); }
+                int sd = strandOf[j], ch = sd >= 0 ? hf.chainOf[sd] : -1;
+                if (ch >= 0) { double t = along(strands[sd].line, x.p), g = smooth(0, .3, t); W[carry["head"]] += q * (1 - g); addChain(W, cloth.hair[ch], t, q * g); }      // roots stay on the scalp
+                else if (skirtNode[j] && skirtSim) { double g = smooth(0, .15, (sf.top - x.p.y) / (sf.top - sf.bottom)); W[carry["hips"]] += q * (1 - g); sf.weights(W, x.p, q * g); }
+                else if (loose && h == "head" && x.p.y < neckY) { double t = smooth(neckY, neckY - .25, x.p.y); W[chest] += q * t; W[carry[h]] += q * (1 - t); }
+                else if (loose && (h == "hips" || skirtNode[j]) && x.p.y < hipY) { double t = .8 * smooth(hipY, kneeY, x.p.y), l = smooth(-.08, .08, (x.p.x - hipX) * legSign); W[carry["leftUpperLeg"]] += q * t * l; W[carry["rightUpperLeg"]] += q * t * (1 - l); W[carry[h]] += q * (1 - t); }
                 else W[carry[h]] += q; }
             x.n = norm(x.n); setWeights(x, W); m.v.push_back(x); }
         out.meshes.push_back(std::move(m)); }
@@ -180,7 +201,8 @@ void convertModel(Bytes& datB, Bytes& dttB, const Avatar& av, const Settings& st
     Dat dat = Dat::parse(std::move(datB)), dtt = Dat::parse(std::move(dttB));
     auto *fw = dtt.find(".wmb"), *fp = dtt.find(".wtp"), *fa = dat.find(".wta"); if (!fw || !fp || !fa) fail("2B's model files are missing expected parts");
     prog(10, "Reading 2B's skeleton..."); Wmb w(std::move(fw->data)); Rig rig = detectRig(w, st.boneOverride); Bytes& b = w.b;
-    prog(20, "Fitting your avatar..."); Fit fit = fitAvatar(w, rig, av, st);
+    prog(20, "Fitting your avatar..."); ClothChains cloth; if (st.physics) cloth = findCloth(w, rig, dat.files); else logf("  physics: switched off in settings.ini");
+    Fit fit = fitAvatar(w, rig, av, st, cloth);
 
     // ---- pick the material of 2B's body as a template
     struct Info { uint32_t vg, mesh, mat; int32_t col; uint32_t pair; int32_t unk; };

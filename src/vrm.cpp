@@ -52,6 +52,11 @@ Avatar loadVrm(const fs::path& path) {
     if (vrm1) for (auto& [k, v] : v1["humanoid"]["humanBones"].o) addHuman(k, v["node"].i());
     else for (auto& b : v0["humanoid"]["humanBones"].a) { std::string n = b["bone"].s; for (auto s : {"left", "right"}) { if (n == std::string(s) + "ThumbProximal") { n = std::string(s) + "ThumbMetacarpal"; break; } if (n == std::string(s) + "ThumbIntermediate") { n = std::string(s) + "ThumbProximal"; break; } } addHuman(n, b["node"].i()); }
     for (auto n : {"hips", "spine", "head", "leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm", "rightHand", "leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"}) if (!a.human.count(n)) fail(std::string("The avatar is missing the required humanoid bone '") + n + "'.");
+    // Which joints swing: VRM 0.x lists chain roots, 1.0 lists every joint.
+    a.spring.assign(N, 0); auto swing = [&](int k) { if (k >= 0 && size_t(k) < N) a.spring[k] = 1; };
+    for (auto& g0 : v0["secondaryAnimation"]["boneGroups"].a) for (auto& b : g0["bones"].a) swing(b.i());
+    for (auto& s : J["extensions"]["VRMC_springBone"]["springs"].a) for (auto& q : s["joints"].a) swing(q["node"].i());
+    { std::vector<char> root = a.spring, person(N); for (auto& [k, v] : a.human) person[v] = 1; for (size_t i = 0; i < N; i++) for (int k = int(i); k >= 0 && !person[k]; k = a.parent[k]) if (root[k]) { a.spring[i] = 1; break; } for (size_t i = 0; i < N; i++) if (person[i]) a.spring[i] = 0; }
     for (auto& i : J["images"].a) { if (!i.has("bufferView")) { a.images.emplace_back(); continue; } auto [o, l] = g.view(i["bufferView"].i()); a.images.emplace_back(g.bin.begin() + o, g.bin.begin() + o + l); }
     for (auto& m : J["materials"].a) { AvatarMaterial x; x.name = m["name"].s; auto& pbr = m["pbrMetallicRoughness"]; for (int c = 0; c < 4; c++) x.color[c] = std::clamp(pbr["baseColorFactor"][c].num(1), 0.0, 1.0);
         int t = pbr["baseColorTexture"]["index"].i(); if (t >= 0) { auto& T = J["textures"][size_t(t)]; x.image = T["source"].i(); if (x.image >= int(a.images.size())) x.image = -1; auto& s = J["samplers"][size_t(std::max(0, T["sampler"].i(0)))]; x.repeatU = s["wrapS"].i(10497) != 33071; x.repeatV = s["wrapT"].i(10497) != 33071; }

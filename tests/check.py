@@ -41,7 +41,7 @@ def pose(W,D,**k):
 def main():
     old=load(dat(G+'/expected/pl0000.dtt')['pl0000.wmb']); od=dat(G+'/expected/pl0000.dat')
     for m in ('pl0000','pl000d'):
-        a,t=dat(f'{G}/data/pl/{m}.dat'),dat(f'{G}/data/pl/{m}.dtt'); new=load(t['pl0000.wmb']); assert a['pl0000.clp']==od['pl0000.clp']
+        a,t=dat(f'{G}/data/pl/{m}.dat'),dat(f'{G}/data/pl/{m}.dtt'); new=load(t['pl0000.wmb']); assert all(a[k]==od[k] for k in od if k.endswith('.clp'))
         assert new['maxset']<=old['maxset']
         assert [b[:2]+b[5:8] for b in new['bones']]==[b[:2]+b[5:8] for b in old['bones']],'ids/hierarchy/rotations must not change'
         F=fk(new); assert max(np.abs(F[i][1]-b[11:14]).max() for i,b in enumerate(new['bones']))<1e-4,'stored rest positions match the hierarchy'
@@ -66,6 +66,17 @@ def main():
         # limb directions equal 2B's
         O_=fk(old)
         for a_,b_ in (('uaL','faL'),('faL','haL'),('thR','knR'),('knR','ftR'),('f10L','f11L')): u=p(b_)-p(a_); v=O_[ix[b_]][1]-O_[ix[a_]][1]; assert u@v/np.linalg.norm(u)/np.linalg.norm(v)>.9995,(a_,b_)
+        # physics: the avatar's hair and skirt hang on 2B's simulated bones, laid along them; face bones are untouched
+        sim=[i for i,n in enumerate(names) if n.startswith(('hair','sk'))]; mn_=lambda D:new['mats'][D['mat']]['name']; HR=[D for D in A if mn_(D)=='VRoid_3'][0]; SK=[D for D in A if mn_(D)=='VRoid_4'][0]
+        for D,ch in ((HR,'hair'),(SK,'sk')): on=np.array([[names[b].startswith(ch) for b in r] for r in D['B']]); s=(D['W']*on).sum(1); print('  ',ch,'share on simulated bones: mean %.2f'%s.mean()); assert s.mean()>.5
+        for D in A:
+            if D is not HR and D is not SK: assert not np.isin(D['B'][D['W']>0],sim).any()
+        low=SK['P'][:,1]<np.percentile(SK['P'][:,1],20); assert np.isin(SK['B'][low][SK['W'][low]>0],[i for i in sim if names[i][0]=='s']).all(),'skirt hem is fully simulated'
+        for n in names:
+            if n in('face','jaw'): assert np.allclose(new['bones'][ix[n]][2:5],old['bones'][ix[n]][2:5])
+            if n.startswith('sk'): assert np.linalg.norm(SK['P']-p(n),axis=1).min()<.045,(n,np.linalg.norm(SK['P']-p(n),axis=1).min())
+        assert max(np.linalg.norm(HR['P']-p(f'hair{h}b'),axis=1).min()<.06 for h in range(5))
+        P0=pose(new,HR); top=HR['P'][:,1]; sw=dict(rot={i:(.6,0,0) for i in sim if names[i][:2]=='ha' and names[i][-1]!='b'}); mv=np.linalg.norm(pose(new,HR,**sw)-P0,axis=1); back=HR['P'][:,2]<0; q=np.percentile(top[back],[10,97]); print('   hair swing: tips %.3f m, roots %.3f m'%(mv[back&(top<q[0])].mean(),mv[back&(top>q[1])].mean())); assert mv[back&(top<q[0])].mean()>.2 and mv[back&(top>q[1])].mean()<.01
         # motion tracks
         def tr(b): 
             ro,rn=struct.unpack_from('<II',b,12); return [struct.unpack_from('<hBbhhI',b,ro+12*i) for i in range(rn)]
@@ -99,6 +110,6 @@ def render(out,old,new,A,O,wta,wtp):
                 uv=D['UV'][t]; u=w0*uv[0,0]+w1*uv[1,0]+w2*uv[2,0]; v=w0*uv[0,1]+w1*uv[1,1]+w2*uv[2,1]; N=np.cross(P[t[1]]-P[t[0]],P[t[2]]-P[t[0]]); sh=.55+.45*abs(N[2])/(np.linalg.norm(N)+1e-12)
                 col=tx[(v*hh).astype(int)%hh,(u*ww).astype(int)%ww]*sh; zb[y0:y1,x0:x1][ok]=z[ok]; im[y0:y1,x0:x1][ok]=col[ok]
         return im
-    act=dict(rot={ix['uaL']:(.2,-.4,.9),ix['faL']:(0,-1.2,0),ix['uaR']:(0,.6,.3),ix['faR']:(0,.9,0),ix['thL']:(-1.0,0,.03),ix['knL']:(1.1,0,0),ix['thR']:(.35,0,-.03),ix['knR']:(.4,0,0),ix['sp2']:(.15,.3,0),ix['head']:(0,.4,0)},pos={ix['hip']:np.array([0,.93,0])})
+    act=dict(rot={ix['uaL']:(.2,-.4,.9),ix['faL']:(0,-1.2,0),ix['uaR']:(0,.6,.3),ix['faR']:(0,.9,0),ix['thL']:(-1.0,0,.03),ix['knL']:(1.1,0,0),ix['thR']:(.35,0,-.03),ix['knR']:(.4,0,0),ix['sp2']:(.15,.3,0),ix['head']:(0,.4,0),**{ix[f'hair{h}']:(.45,0,0) for h in range(5)},**{ix[f'sk{k}a']:(.1-.7*max(0,math.cos(math.pi*(k+.5)/4)),.2,0) for k in range(8)},**{ix[f'sk{k}b']:(.25,0,0) for k in range(8)}},pos={ix['hip']:np.array([0,.93,0])})
     rows=[draw(old,O,.5,False,{}),draw(new,A,.5,True,{}),draw(old,O,.7,False,act),draw(new,A,.7,True,act)]; Image.fromarray(np.concatenate(rows,1).clip(0,255).astype(np.uint8)).save(out)
 main()

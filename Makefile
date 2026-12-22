@@ -1,6 +1,6 @@
 # Developers only: players use the ready-made zip in release/.
 CXX   = x86_64-w64-mingw32-g++-posix
-CORE  = archive convert install json log skeleton texture vrm wmb
+CORE  = archive convert install json log physics skeleton texture vrm wmb
 FLAGS = -std=c++20 -O2 -Wall -Wextra -Wno-misleading-indentation
 H     = $(wildcard src/*.h)
 all: build/dinput8.dll build/convert_test
